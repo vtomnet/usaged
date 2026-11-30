@@ -65,8 +65,10 @@ class Claude:
   id = "claude"
   LINE = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: · resets (\w+ \d+) at (\d+)(?::(\d+))?([ap]m) \(([^)]+)\))?$", re.M)
   def fetch(self):
-    r = subprocess.run([f"{BIN}/claude", "-p", "/usage", "--output-format", "json"],
-                       capture_output=True, text=True, timeout=120, cwd="/tmp")
+    # normally ~5s; it occasionally hangs outright, so time out early and retry once
+    cmd = [f"{BIN}/claude", "-p", "/usage", "--output-format", "json"]
+    try: r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd="/tmp")
+    except subprocess.TimeoutExpired: r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd="/tmp")
     d = json.loads(r.stdout)
     if d.get("is_error"): raise RuntimeError(f"claude /usage: {d.get('result')}")
     out = []
