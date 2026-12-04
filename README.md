@@ -19,13 +19,11 @@ once (shelling out to the vendor CLI, so the CLI stays the only writer of its cr
 |---|---|---|---|
 | claude | `claude -p /usage` (free, no model call; text output parsed) | owned by claude | `claude -p ok --model haiku` |
 | codex | one-off `codex app-server` over stdio, `account/rateLimits/read` | `~/.codex/auth.json` (via codex) | built into the RPC |
-| google | `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | Keychain `gemini`/`antigravity` (agy) | `agy models` |
+| google | `agy usage --json` (Gemini group: 5h + weekly) | owned by agy | — |
 | opencode | `GET opencode.ai/zen/go/v1/usage` | `OPENCODE_API_KEY` in `~/.env` | — |
 | kimi | `GET api.kimi.com/coding/v1/usages` | `KIMI_CODE_API_KEY` in `~/.env` | — |
 | zai | `GET api.z.ai/api/monitor/usage/quota/limit` | `ZAI_API_KEY` in `~/.env` | — |
 
-Notes: Antigravity meters on `daily-cloudcode-pa` (prod `cloudcode-pa` never moves) and 403s
-non-Antigravity user agents. All `gemini-*` models share one 5h pool.
 
 Run under launchd with `co.morford.usaged.plist`.
 

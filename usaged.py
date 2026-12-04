@@ -7,7 +7,7 @@ so the CLI stays the only writer of its own credentials) and fetches once more.
 A window is {"name": str, "used": 0..1, "resets_at": ISO-8601 UTC or None}.
 """
 from __future__ import annotations
-import base64, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,10 +36,6 @@ def http(method, url, headers, body=None):
   except urllib.error.HTTPError as e:
     if e.code == 401: raise Unauthorized(f"{url}: 401")
     raise RuntimeError(f"{url}: HTTP {e.code}: {e.read()[:300].decode(errors='replace')}")
-
-def keychain(service, account=None):
-  cmd = ["security", "find-generic-password", "-s", service, "-w"] + (["-a", account] if account else [])
-  return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
 
 def run(*cmd): subprocess.run(cmd, capture_output=True, timeout=120, check=True)
 
@@ -111,19 +107,20 @@ class Codex:
             for w in (rl["primary"], rl["secondary"]) if w]
 
 class Google:
+  # `agy usage --json`: agy's own quota panel (no model call); agy owns its credentials.
+  # only the "Gemini Models" group (5h + weekly); the Claude/GPT group is ignored.
+  # an unused window reports reset_time 1970-01-01.
   id = "google"
-  BASE = "https://daily-cloudcode-pa.googleapis.com/v1internal:"  # agy + the IDE meter here; prod cloudcode-pa never moves
   def fetch(self):
-    raw = keychain("gemini", "antigravity").removeprefix("go-keyring-base64:")
-    ver = subprocess.run([f"{BIN}/agy", "--version"], capture_output=True, text=True, check=True).stdout.strip()
-    h = {"Authorization": f"Bearer {json.loads(base64.b64decode(raw))['token']['access_token']}",
-         "User-Agent": f"antigravity/{ver} darwin/amd64"}  # backend 403s non-antigravity UAs
-    # all gemini-* models (incl. gemini 4) draw from one shared 5h pool, mirrored into a bucket per model.
-    # the Claude/GPT pool (retrieveUserQuotaSummary) is deliberately ignored.
-    gem = [b for b in http("POST", self.BASE + "retrieveUserQuota", h, {})["buckets"] if b["modelId"].startswith("gemini")]
-    worst = min(gem, key=lambda b: b["remainingFraction"])
-    return [win("5h", 1 - worst["remainingFraction"], worst.get("resetTime"))]
-  def refresh(self): run(f"{BIN}/agy", "models")
+    r = subprocess.run([f"{BIN}/agy", "usage", "--json"], capture_output=True, text=True, timeout=60, cwd="/tmp")
+    d = json.loads(r.stdout)
+    if d.get("status") != "SUCCESS": raise RuntimeError(f"agy usage: {d.get('status')}: {d.get('response', '')[:200]}")
+    g = next(g for g in d["command"]["data"]["groups"] if g["name"] == "Gemini Models")
+    out = []
+    for b in sorted(g["buckets"], key=lambda b: b["window"] != "5h"):  # 5h first
+      reset = None if b["reset_time"].startswith("1970") else b["reset_time"]
+      out.append(win(b["window"].replace("weekly", "7d"), 1 - b["remaining_fraction"], reset))
+    return out
 
 class OpenCode:
   id = "opencode"
