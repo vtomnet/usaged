@@ -178,12 +178,21 @@ def poller():
     for t in ts: t.join()
     time.sleep(INTERVAL)
 
+ROOT = os.path.dirname(os.path.abspath(__file__))
+STATIC = {"/": ("web/index.html", "text/html; charset=utf-8"),
+          **{f"/logos/{p.id}.svg": (f"usagebar/logos/{p.id}.svg", "image/svg+xml") for p in PROVIDERS}}
+
 class Handler(BaseHTTPRequestHandler):
   def do_GET(self):
-    if self.path != "/usage": return self.send_error(404)
-    with lock: body = json.dumps({"providers": [state[p.id] for p in PROVIDERS]}).encode()
+    if self.path in STATIC:
+      f, ctype = STATIC[self.path]
+      body = open(os.path.join(ROOT, f), "rb").read()
+    elif self.path == "/usage":
+      with lock: body = json.dumps({"providers": [state[p.id] for p in PROVIDERS]}).encode()
+      ctype = "application/json"
+    else: return self.send_error(404)
     self.send_response(200)
-    self.send_header("Content-Type", "application/json")
+    self.send_header("Content-Type", ctype)
     self.send_header("Content-Length", str(len(body)))
     self.end_headers()
     self.wfile.write(body)

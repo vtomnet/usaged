@@ -27,6 +27,11 @@ once (shelling out to the vendor CLI, so the CLI stays the only writer of its cr
 
 Run under launchd with `co.morford.usaged.plist`.
 
+## web/
+
+Mobile web client, served by the daemon at `/` (same origin as `/usage`). On iPhone (with Tailscale on),
+open `http://<tailscale-ip>:8787/` in Safari and use Share → Add to Home Screen.
+
 ## usagebar/
 
 SwiftUI `MenuBarExtra`: per provider, a logo and 1–3 bars showing remaining quota; click for a table.

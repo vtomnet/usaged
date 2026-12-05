@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Usage">
+<meta name="color-scheme" content="light dark">
+<title>Usage</title>
+<style>
+  body { font: 16px -apple-system, system-ui, sans-serif; margin: 0; padding: env(safe-area-inset-top) 20px env(safe-area-inset-bottom); }
+  main { max-width: 480px; margin: 24px auto; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin: 22px 0 8px; }
+  .logo { width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+  .dim { opacity: .45; }
+  * { box-sizing: border-box; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 5px 0; white-space: nowrap; }
+  td.name, td.reset { color: gray; }
+  td.name { width: calc(26px + 5em); padding-left: 26px; overflow: hidden; text-overflow: ellipsis; }
+  td.pct, td.reset { text-align: right; }
+  td.pct { width: 3em; }
+  td.reset { width: 4.8em; }
+  .bar { height: 5px; border-radius: 3px; background: rgba(128,128,128,.25); margin: 0 12px; }
+  .bar div { height: 100%; border-radius: 3px; background: currentColor; }
+  .err { color: #e5484d; font-size: 13px; padding-left: 26px; }
+  footer { color: gray; font-size: 13px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main id="app">Loading…</main>
+<script>
+const order = ["claude", "codex", "opencode", "google", "kimi", "zai"];
+const names = {claude: "Claude", codex: "ChatGPT", opencode: "OpenCode", google: "Google", kimi: "Moonshot", zai: "Z.ai"};
+const staleAfter = 15 * 60e3;
+let data = null, lastError = null, lastLoad = null;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function until(iso) {
+  const s = Math.max(0, (new Date(iso) - Date.now()) / 1e3 | 0);
+  return s >= 86400 ? `${s / 86400 | 0}d ${s % 86400 / 3600 | 0}h` : s >= 3600 ? `${s / 3600 | 0}h ${s % 3600 / 60 | 0}m` : `${s / 60 | 0}m`;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  if (!data) { app.textContent = lastError ? `Daemon unreachable: ${lastError}` : "Loading…"; return; }
+  let html = "";
+  for (const id of order) {
+    const p = data.providers.find(p => p.id === id);
+    if (!p) continue;
+    const dim = lastError || p.error || !p.fetched_at || Date.now() - new Date(p.fetched_at) > staleAfter;
+    html += `<section class="${dim ? "dim" : ""}"><h2><span class="logo" style="--src:url(/logos/${id}.svg)"></span>${names[id]}</h2><table>`;
+    for (const w of p.windows) {
+      const left = Math.min(Math.max(1 - w.used, 0), 1);
+      html += `<tr><td class="name">${esc(w.name)}</td><td><div class="bar"><div style="width:${left * 100}%"></div></div></td>`
+            + `<td class="pct">${Math.round(left * 100)}%</td><td class="reset">${w.resets_at ? until(w.resets_at) : ""}</td></tr>`;
+    }
+    html += `</table>${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}</section>`;
+  }
+  const t = lastLoad && lastLoad.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  html += `<footer>${lastError ? `Daemon unreachable: ${esc(lastError)}` : `Updated ${t}`}</footer>`;
+  app.innerHTML = html;
+}
+
+async function load() {
+  try {
+    const r = await fetch("/usage", {cache: "no-store"});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    data = await r.json(); lastError = null; lastLoad = new Date();
+  } catch (e) { lastError = e.message; }
+  render();
+}
+
+load();
+setInterval(load, 60e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });  // refresh on reopening the home-screen app
+</script>
+</body>
+</html>
