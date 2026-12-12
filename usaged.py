@@ -55,11 +55,11 @@ class Claude:
   # `claude -p /usage` is free (no model call) and lets claude own its credentials (it moves them
   # between keychain and ~/.claude/.credentials.json on its own). on failure, refresh() and retry.
   # we parse its text output:
-  #   Current session: 7% used · resets Nov 22 at 6:50pm (America/Los_Angeles)
-  #   Current week (all models): 2% used · resets Nov 25 at 6pm (America/Los_Angeles)
+  #   Current session: 3% used · 46m of 5h · resets Dec 12 at 4:10am (America/Los_Angeles)
+  #   Current week (all models): 2% used · day 3 of 7 · resets Dec 16 at 6pm (America/Los_Angeles)
   #   Current week (Fable): 0% used · resets Nov 25 at 6pm (America/Los_Angeles)
   id = "claude"
-  LINE = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: · resets (\w+ \d+) at (\d+)(?::(\d+))?([ap]m) \(([^)]+)\))?$", re.M)
+  LINE = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: · [^·\n]*?)*?(?: · resets (\w+ \d+) at (\d+)(?::(\d+))?([ap]m) \(([^)]+)\))?$", re.M)
   def fetch(self):
     # normally ~5s; it occasionally hangs outright, so time out early and retry once
     cmd = [f"{BIN}/claude", "-p", "/usage", "--output-format", "json"]
@@ -71,6 +71,9 @@ class Claude:
     for kind, scope, pct, day, hh, mm, ap, tz in self.LINE.findall(d["result"]):
       name = "5h" if kind == "session" else "7d" if scope == "all models" else f"7d {scope}"
       out.append(win(name, int(pct) / 100, self.reset(day, hh, mm, ap, tz) if day else None))
+    # a "Current …" line we can't parse means the format changed: error rather than silently drop a bar
+    n = len(re.findall(r"^Current (?:session|week)", d["result"], re.M))
+    if out and len(out) != n: raise RuntimeError(f"claude /usage: parsed {len(out)} of {n} limit lines; format changed?")
     # with a dead token /usage doesn't error: it silently prints local cost stats instead
     if not out: raise Unauthorized(f"claude /usage: no subscription usage in output: {d['result'][:200]}")
     return out
