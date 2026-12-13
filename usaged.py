@@ -87,15 +87,17 @@ class Claude:
     return t.timestamp()
 
 class Codex:
-  # one-off `codex app-server` over stdio: account/rateLimits/read refreshes auth.json itself if needed
+  # one-off `codex app-server` over stdio, so codex stays the only writer of auth.json.
+  # rateLimits/read only refreshes when the JWT is near expiry; a token the server revokes early (e.g. after a plan
+  # change) gets 401 token_expired, so refresh() forces one via account/read {refreshToken: true}.
   id = "codex"
-  def fetch(self):
+  def rpc(self, method, params=None):
     p = subprocess.Popen([f"{BIN}/codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True)
     timer = threading.Timer(60, p.kill); timer.start()
     try:
       for m in ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "usaged", "version": "0"}}},
-                {"method": "initialized"}, {"id": 2, "method": "account/rateLimits/read"}):
+                {"method": "initialized"}, {"id": 2, "method": method, **({"params": params} if params else {})}):
         p.stdin.write(json.dumps({"jsonrpc": "2.0", **m}) + "\n")
       p.stdin.flush()
       for line in p.stdout:
@@ -104,10 +106,15 @@ class Codex:
       else: raise RuntimeError("codex app-server exited without a response")
     finally:
       timer.cancel(); p.kill(); p.wait()
-    if "error" in m: raise RuntimeError(f"codex: {m['error'].get('message')}")
-    rl = m["result"]["rateLimits"]
+    if "error" in m:
+      msg = m["error"].get("message", "")
+      raise (Unauthorized if "401" in msg else RuntimeError)(f"codex: {msg[:300]}")
+    return m["result"]
+  def fetch(self):
+    rl = self.rpc("account/rateLimits/read")["rateLimits"]
     return [win(span(w["windowDurationMins"]), w["usedPercent"] / 100, w["resetsAt"])
             for w in (rl["primary"], rl["secondary"]) if w]
+  def refresh(self): self.rpc("account/read", {"refreshToken": True})
 
 class Google:
   # `agy usage --json`: agy's own quota panel (no model call); agy owns its credentials.
