@@ -7,7 +7,7 @@ so the CLI stays the only writer of its own credentials) and fetches once more.
 A window is {"name": str, "used": 0..1, "resets_at": ISO-8601 UTC or None}.
 """
 from __future__ import annotations
-import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -92,8 +92,9 @@ class Codex:
   # change) gets 401 token_expired, so refresh() forces one via account/read {refreshToken: true}.
   id = "codex"
   def rpc(self, method, params=None):
+    err = tempfile.TemporaryFile("w+")  # a file, not a pipe: app-server can log a lot and must never block on it
     p = subprocess.Popen([f"{BIN}/codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.DEVNULL, text=True)
+                         stderr=err, text=True)
     timer = threading.Timer(60, p.kill); timer.start()
     try:
       for m in ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "usaged", "version": "0"}}},
@@ -103,9 +104,11 @@ class Codex:
       for line in p.stdout:
         m = json.loads(line)
         if m.get("id") == 2: break
-      else: raise RuntimeError("codex app-server exited without a response")
+      else:
+        p.wait(); err.seek(0)
+        raise RuntimeError(f"codex app-server exited ({p.returncode}) without a response: {err.read()[-300:].strip()}")
     finally:
-      timer.cancel(); p.kill(); p.wait()
+      timer.cancel(); p.kill(); p.wait(); err.close()
     if "error" in m:
       msg = m["error"].get("message", "")
       raise (Unauthorized if "401" in msg else RuntimeError)(f"codex: {msg[:300]}")
